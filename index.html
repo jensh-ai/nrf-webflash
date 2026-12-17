@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>nrf-webflash</title>
+	<link rel="icon" href="data:,">
+	<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+	<header>
+		<h1>nrf-webflash</h1>
+		<p class="tagline">Identify the bootloader of an nRF52 device and prepare firmware for it, right in the browser.</p>
+	</header>
+
+	<main>
+		<section id="connection" class="panel">
+			<h2>Device</h2>
+			<div class="buttons">
+				<button id="btn-serial" type="button">Select serial port</button>
+				<button id="btn-usb" type="button">Select USB device</button>
+				<button id="btn-ble" type="button" disabled title="Planned for stage 3">Bluetooth (planned)</button>
+				<button id="btn-drive" type="button">Inspect UF2 drive</button>
+			</div>
+			<div id="serial-actions" class="buttons" hidden>
+				<label>Baud rate
+					<select id="baud">
+						<option>9600</option>
+						<option selected>115200</option>
+						<option>1000000</option>
+					</select>
+				</label>
+				<button id="btn-listen" type="button">Listen 2 s</button>
+				<button id="btn-touch" type="button">Enter bootloader (1200 bps touch)</button>
+			</div>
+			<p id="connection-status" class="muted">No device selected.</p>
+			<div class="buttons">
+				<button id="btn-reset" type="button" class="secondary">Forget device facts</button>
+				<button id="btn-report" type="button" class="secondary">Copy report</button>
+			</div>
+		</section>
+
+		<section id="profile" class="panel">
+			<h2>What we know</h2>
+			<div id="profile-body"></div>
+		</section>
+
+		<section id="firmware" class="panel">
+			<h2>Firmware</h2>
+			<label id="dropzone" class="dropzone">
+				<input id="file" type="file" accept=".zip,.hex,.ihex,.bin,.uf2,.dat">
+				<span>Choose or drop a firmware file<br><small>.zip (nrfutil / adafruit-nrfutil DFU package), .hex, .bin, .uf2</small></span>
+			</label>
+			<div id="firmware-body"></div>
+		</section>
+
+		<section id="log-panel" class="panel">
+			<h2>Log</h2>
+			<ol id="log"></ol>
+		</section>
+	</main>
+
+	<footer>
+		Runs entirely in your browser; no data leaves this page.
+		Requires a Chromium-based browser for Web Serial / WebUSB.
+	</footer>
+
+	<script type="module" src="src/main.js"></script>
+</body>
+</html>
