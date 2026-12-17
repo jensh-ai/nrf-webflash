@@ -38,3 +38,15 @@ export function crc32(data, init = 0) {
 	}
 	return (crc ^ 0xFFFFFFFF) >>> 0;
 }
+
+// CRC-16/XMODEM (poly 0x1021, init 0x0000), used by the SMP serial transport.
+export function crc16Xmodem(data, init = 0) {
+	let crc = init;
+	for (const byte of data) {
+		crc ^= byte << 8;
+		for (let i = 0; i < 8; i++) {
+			crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
+		}
+	}
+	return crc;
+}

@@ -1,8 +1,7 @@
 # Device identification
 
 nrf-webflash identifies a device in two phases: **passive** (nothing is sent
-to the device) and **active** (harmless requests in the device's protocols,
-stage 2). All findings go into the device profile with a source and a
+to the device) and **active** (harmless requests in the device's protocols). All findings go into the device profile with a source and a
 confidence level.
 
 ## Passive sources
@@ -89,24 +88,29 @@ Vendor-level heuristics:
 Clones frequently reuse foreign IDs; a USB ID alone never yields more than
 `likely`.
 
-## Active probes (stage 2)
+## Active probes
 
-Sent only when passive facts suggest bootloader mode. Each probe has its own
-timeout; no answer is a valid result.
+"Probe bootloader" opens the serial link and runs these probes in order.
+Each has its own timeout; no answer is a valid result and is recorded. If
+the passive facts suggest an application is running, the app warns first,
+because the probe bytes reach the application's console.
 
 | Order | Probe | Positive answer means |
 |---|---|---|
 | 1 | Secure DFU `PING` (`09 <id>`, SLIP-framed) → expect `60 09 01 <id>` | Nordic Secure DFU bootloader; follow up with protocol, hardware and firmware version requests |
-| 2 | SMP echo / image list (serial base64 framing) | MCUboot serial recovery or an application with an SMP server |
-| 3 | – | Legacy DFU has no side-effect-free request; identified by exclusion plus USB identity |
+| 2 | `\n`, then SMP echo, then image list (serial base64 framing) | MCUboot serial recovery or an application with an SMP server |
+| 3 | Optional: empty reliable HCI packet → expect an HCI ack (**unverified**) | Legacy serial DFU bootloader |
 
 Foreign frames are dropped by the other bootloaders because their checksums
 or framing do not match.
 
-## Bluetooth LE (stage 3)
+## Bluetooth LE
 
 After connecting, the list of primary services identifies the DFU path
-directly. Web Bluetooth only reveals services listed in `optionalServices` at
+directly; the characteristics under `0xFE59` tell bootloader (control point)
+from application (buttonless), and the legacy DFU version characteristic
+tells legacy bootloader from application. The Device Information service is
+read if present. Web Bluetooth only reveals services listed in `optionalServices` at
 `requestDevice()`, so all candidates are requested up front:
 
 | Service | Meaning |

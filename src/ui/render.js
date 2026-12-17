@@ -99,6 +99,7 @@ const KIND_LABELS = {
 	hex: 'Intel HEX image',
 	bin: 'Raw binary',
 	'init-packet': 'Init packet only',
+	mcuboot: 'MCUboot image (for SMP / MCUboot)',
 	unknown: 'Unknown',
 };
 
@@ -125,7 +126,23 @@ export function renderAnalysis(container, analysis, notes, actions) {
 		}
 	}
 
-	if (analysis.segments.length) {
+	if (analysis.mcuboot) {
+		const m = analysis.mcuboot;
+		container.append(el('h3', {}, 'MCUboot image'));
+		container.append(el('table', {},
+			el('tr', {}, el('th', {}, 'Version'), el('td', { class: 'value' }, m.header.version)),
+			el('tr', {}, el('th', {}, 'Header / image size'), el('td', { class: 'value' }, `${m.header.headerSize} / ${m.header.imageSize}`)),
+			el('tr', {}, el('th', {}, 'Load address'), el('td', { class: 'value' }, hex(m.header.loadAddress, 8))),
+			el('tr', {}, el('th', {}, 'Flags'), el('td', { class: 'value' }, hex(m.header.flags, 8))),
+			el('tr', {}, el('th', {}, 'TLVs'), el('td', { class: 'value' }, m.tlvs.map((t) => t.name).join(', ') || 'none')),
+			m.hash ? el('tr', {}, el('th', {}, m.hashType), el('td', { class: 'value' }, toHexString(m.hash))) : null,
+		));
+		if (analysis.mcubootChecks?.length) {
+			container.append(el('ul', { class: 'notes' }, analysis.mcubootChecks.map((c) => el('li', { class: c.ok ? 'ok' : 'error' }, `${c.ok ? '✓' : '✗'} ${c.text}`))));
+		}
+	}
+
+	if (analysis.segments.length && analysis.kind !== 'mcuboot') {
 		container.append(el('h3', {}, 'Memory segments'));
 		container.append(el('table', {}, analysis.segments.map((s) => el('tr', {},
 			el('th', { class: 'value' }, s.address === null ? 'unknown address' : `${hex(s.address, 8)} – ${hex(s.address + s.data.length - 1, 8)}`),

@@ -1,9 +1,9 @@
 // Web Serial transport with a background reader and bounded reads.
 
-import { concatBytes } from '../util/bytes.js';
+import { ByteStream } from './stream.js';
 import { sleep } from '../util/timeout.js';
 
-export class SerialTransport extends EventTarget {
+export class SerialTransport extends ByteStream {
 	static isSupported() {
 		return 'serial' in navigator;
 	}
@@ -20,8 +20,6 @@ export class SerialTransport extends EventTarget {
 		return (await navigator.serial.getPorts()).map((p) => new SerialTransport(p));
 	}
 
-	#rx = new Uint8Array(0);
-	#notify = null;
 	#reader = null;
 	#loop = null;
 	#closing = false;
@@ -51,7 +49,7 @@ export class SerialTransport extends EventTarget {
 		await this.port.open({ baudRate, bufferSize: 8192 });
 		this.baudRate = baudRate;
 		this.#closing = false;
-		this.#rx = new Uint8Array(0);
+		this.discardInput();
 		this.#loop = this.#readLoop();
 	}
 
@@ -83,11 +81,7 @@ export class SerialTransport extends EventTarget {
 					if (done) {
 						break;
 					}
-					if (value?.length) {
-						this.#rx = concatBytes([this.#rx, value]);
-						this.dispatchEvent(new CustomEvent('data', { detail: value }));
-						this.#notify?.();
-					}
+					this._receive(value);
 				}
 			} catch (error) {
 				if (!this.#closing) {
@@ -102,46 +96,15 @@ export class SerialTransport extends EventTarget {
 	}
 
 	async write(bytes) {
+		if (!this.port.writable) {
+			throw new Error('Serial port is not open or no longer available');
+		}
 		const writer = this.port.writable.getWriter();
 		try {
 			await writer.write(bytes);
 		} finally {
 			writer.releaseLock();
 		}
-	}
-
-	// Wait until `consume(buffer)` returns a byte count > 0 or the timeout hits.
-	// On timeout, whatever arrived is returned as `partial` and left unconsumed.
-	async readUntil(consume, timeoutMs) {
-		const deadline = performance.now() + timeoutMs;
-		for (;;) {
-			const n = consume(this.#rx);
-			if (n > 0) {
-				const bytes = this.#rx.slice(0, n);
-				this.#rx = this.#rx.slice(n);
-				return { bytes, timedOut: false };
-			}
-			const left = deadline - performance.now();
-			if (left <= 0) {
-				return { bytes: null, partial: this.#rx.slice(), timedOut: true };
-			}
-			await new Promise((resolve) => {
-				const timer = setTimeout(resolve, left);
-				this.#notify = () => {
-					clearTimeout(timer);
-					resolve();
-				};
-			});
-			this.#notify = null;
-		}
-	}
-
-	// Collect everything that arrives within `ms`.
-	async readFor(ms) {
-		await sleep(ms);
-		const bytes = this.#rx;
-		this.#rx = new Uint8Array(0);
-		return bytes;
 	}
 
 	// Arduino convention: opening at 1200 baud and closing again resets the

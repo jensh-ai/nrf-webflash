@@ -204,3 +204,41 @@ ul.notes {
 #log li.error { color: var(--error); }
 #log li.warn { color: var(--warn); }
 #log li.ok { color: var(--ok); }
+
+.group {
+	border-top: 1px solid var(--border);
+	margin-top: .6rem;
+}
+
+.spaced {
+	margin-top: 1rem;
+}
+
+progress {
+	width: 100%;
+	height: 1rem;
+	margin: .8rem 0 .4rem;
+}
+
+.form-grid {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: .4rem .8rem;
+	align-items: center;
+	margin: .4rem 0 .8rem;
+}
+
+.form-grid input, .form-grid select {
+	width: 100%;
+	min-width: 0;
+}
+
+.hint {
+	color: var(--muted);
+	font-size: .82rem;
+}
+
+body.busy button:not(#btn-abort) {
+	pointer-events: none;
+	opacity: .6;
+}

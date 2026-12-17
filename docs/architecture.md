@@ -19,14 +19,14 @@
 │ Probe (src/probe)                                             │
 │   DeviceProfile · passive identification · inference          │
 ├───────────────────────────────────────────────────────────────┤
-│ Protocol (stage 2+)                                           │
-│   Secure DFU · legacy DFU · SMP                               │
+│ Protocol (src/protocol)                                       │
+│   Secure DFU · legacy DFU (serial, BLE) · buttonless · SMP    │
 ├───────────────────────────────────────────────────────────────┤
-│ Framing (stage 2+)                                            │
+│ Framing (src/framing)                                         │
 │   SLIP · legacy HCI · SMP serial (base64) · BLE (no framing)  │
 ├───────────────────────────────────────────────────────────────┤
 │ Transport (src/transport)                                     │
-│   Web Serial · WebUSB · Web Bluetooth                         │
+│   Web Serial · WebUSB CDC · Web Bluetooth (ByteStream / GATT) │
 └───────────────────────────────────────────────────────────────┘
 
 Package (src/package): ZIP · HEX · UF2 · init packets · analysis
@@ -89,17 +89,59 @@ extension only for bare `.dat` init packets. It never throws: errors and
 warnings are part of the result. See
 [package-formats.md](protocols/package-formats.md) for the formats.
 
-## Probing strategy (stage 2)
+## Probing strategy
 
 Active probes send only requests that do not change device state, in this
 order, each with a short timeout:
 
 1. Secure DFU `PING` (SLIP-framed). A legacy bootloader drops the frame on
    the header checksum.
-2. SMP echo / image list. Bootloaders that do not speak SMP ignore the
-   base64 frame.
-3. Legacy DFU has no harmless request; it is identified by exclusion plus USB
-   identity.
+2. A lone newline (flushes the PING bytes out of an SMP server's line
+   buffer), then SMP echo and image list.
+3. Optional legacy HCI probe: an empty reliable packet; its leading SLIP END
+   flushes earlier bytes out of a legacy bootloader's decoder.
+
+See `src/probe/active.js`. BLE devices are identified by their GATT services
+instead (`identifyBle()`).
+
+## Transports and links
+
+`ByteStream` (`src/transport/stream.js`) is the common base of Web Serial,
+WebUSB CDC and the test loopback: a receive buffer with
+`readUntil(consume, timeoutMs)`. Protocols do not talk to transports
+directly but to small *link* objects:
+
+| Link | Over | Purpose |
+|---|---|---|
+| `SecureDfuSerialLink` / `SecureDfuBleLink` | ByteStream / GATT | `send`, `sendData`, `receive(timeout)` |
+| `SmpSerialLink` / `SmpBleLink` | ByteStream / GATT | `send(packet)`, `receive(timeout)` |
+| `LegacySerialDfu`, `LegacyBleDfu`, `Buttonless` | ByteStream / GATT | single-transport protocols |
+
+BLE code uses only `write`, `writeNoResponse`, `read` and `subscribe` on a
+characteristic, which the tests replace with fakes.
+
+## Flash paths
+
+`src/flash.js` maps a firmware kind to the possible paths and checks which
+are usable with the current connections:
+
+| Firmware | Paths |
+|---|---|
+| Secure DFU package | Secure DFU over serial, Secure DFU over BLE |
+| Legacy DFU package | Legacy DFU over serial, legacy DFU over BLE |
+| MCUboot image | SMP over serial, SMP over BLE |
+| HEX / BIN / UF2 | UF2 conversion (copy to the bootloader drive) |
+
+The UI preselects the path matching the identified bootloader and the
+connected transport; unavailable paths are listed with the reason.
+
+## Testing
+
+`test/sim/` contains simulated bootloaders (Secure DFU serial and BLE,
+legacy HCI serial, legacy BLE, SMP serial and BLE) that implement the
+device side of each protocol, including receipt notifications, CRC
+corruption, sequence-number mismatches and fragmented BLE notifications.
+The tests run every flash path end to end against them.
 
 Probes are only sent when the passive facts suggest the device is in
 bootloader mode, because an application's console would receive the bytes.

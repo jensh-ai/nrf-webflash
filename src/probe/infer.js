@@ -11,7 +11,7 @@ export const BOOTLOADER_FAMILIES = {
 		protocols: ['Secure DFU over serial', 'Secure DFU over BLE (if enabled)'],
 	},
 	adafruit: {
-		name: 'Adafruit nRF52 bootloader (legacy DFU + UF2)',
+		name: 'Adafruit / legacy Nordic bootloader (legacy DFU, UF2 if Adafruit)',
 		protocols: ['UF2 drive', 'Legacy DFU over serial', 'Legacy DFU over BLE (OTA)'],
 	},
 	mcuboot: {
@@ -112,6 +112,43 @@ export function inferConclusions(profile) {
 		proposeMode('bootloader', CONFIDENCE.certain, 'UF2 drive is mounted');
 	}
 
+	// Active probes and BLE services are direct protocol evidence.
+	const secureProbe = profile.get('probe.secureDfu');
+	if (secureProbe && /^Answers/.test(secureProbe)) {
+		propose('nordic-open', CONFIDENCE.certain, `Serial probe: ${secureProbe}`);
+		proposeMode('bootloader', CONFIDENCE.certain, 'Only the bootloader speaks Secure DFU over serial');
+	}
+	const smpProbe = profile.get('probe.smp');
+	if (smpProbe && /^Answers/.test(smpProbe)) {
+		propose('mcuboot', CONFIDENCE.likely, `Serial probe: ${smpProbe}`);
+	}
+	const legacyProbe = profile.get('probe.legacy');
+	if (legacyProbe && /^Acknowledges/.test(legacyProbe)) {
+		propose('adafruit', CONFIDENCE.likely, `Serial probe: ${legacyProbe}`);
+		proposeMode('bootloader', CONFIDENCE.likely, 'Legacy HCI acknowledgements come from the bootloader');
+	}
+	const bleSecure = profile.get('ble.secureDfu');
+	if (bleSecure) {
+		propose('nordic-open', CONFIDENCE.likely, `BLE: ${bleSecure}`);
+		if (/bootloader/.test(bleSecure)) {
+			proposeMode('bootloader', CONFIDENCE.certain, 'Secure DFU control point is only exposed by the bootloader');
+		} else {
+			proposeMode('application', CONFIDENCE.certain, 'Buttonless characteristic is exposed by the application');
+		}
+	}
+	const bleLegacy = profile.get('ble.legacyDfu');
+	if (bleLegacy) {
+		propose('adafruit', CONFIDENCE.likely, `BLE: ${bleLegacy}`);
+		if (/application/.test(bleLegacy)) {
+			proposeMode('application', CONFIDENCE.likely, 'Legacy DFU version 0x0001 means the application');
+		} else if (/bootloader/.test(bleLegacy)) {
+			proposeMode('bootloader', CONFIDENCE.likely, 'Legacy DFU version indicates the bootloader');
+		}
+	}
+	if (profile.get('ble.smp')) {
+		propose('mcuboot', CONFIDENCE.guess, 'BLE: SMP service (Zephyr application with mcumgr, MCUboot behind it)');
+	}
+
 	const touch = profile.get('serial.touch');
 	if (touch && /disappeared/.test(touch)) {
 		reasons.push('Port re-enumerated after 1200 bps touch: Arduino-style bootloader entry works');
@@ -167,6 +204,9 @@ export function checkCompatibility(analysis, profile) {
 		if (hw !== null && hw !== undefined && hw !== 52) {
 			notes.push({ level: 'warn', text: `Init packet hw_version is ${hw}, nRF52 devices expect 52.` });
 		}
+	} else if (kind === 'mcuboot') {
+		const isMcuboot = family.startsWith('MCUboot');
+		notes.push({ level: isMcuboot ? 'ok' : (isAdafruit || isNordic) ? 'warn' : 'info', text: 'MCUboot image: upload over SMP (MCUboot serial recovery or an application with mcumgr).' });
 	} else if (kind === 'uf2' || kind === 'hex' || kind === 'bin') {
 		notes.push({ level: isAdafruit ? 'ok' : 'info', text: 'Image can be written as UF2 to a UF2 bootloader drive.' });
 		const appStart = profile.get('bootloader.appStart');

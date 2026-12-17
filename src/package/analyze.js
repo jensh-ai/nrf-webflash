@@ -7,6 +7,7 @@ import { isZip, readZip } from './zip.js';
 import { looksLikeIntelHex, parseIntelHex } from './intelhex.js';
 import { isUf2, parseUf2, UF2_FAMILIES } from './uf2.js';
 import { parseInitPacket } from './initpacket.js';
+import { isMcubootImage, parseMcubootImage } from './mcuboot.js';
 
 const IMAGE_KEYS = ['softdevice_bootloader', 'softdevice', 'bootloader', 'application'];
 
@@ -128,6 +129,20 @@ async function analyzeZip(bytes, result) {
 	}
 }
 
+async function analyzeMcuboot(bytes, result) {
+	result.kind = 'mcuboot';
+	result.mcuboot = parseMcubootImage(bytes);
+	result.mcubootImage = bytes;
+	result.warnings.push(...result.mcuboot.warnings);
+	const m = result.mcuboot;
+	if (m.hashType === 'SHA256') {
+		const digest = await sha256(bytes.subarray(0, m.header.headerSize + m.header.imageSize + m.header.protectedTlvSize));
+		if (digest) {
+			result.mcubootChecks = [{ ok: equalBytes(digest, m.hash), text: 'SHA-256 TLV matches header + image' }];
+		}
+	}
+}
+
 export async function analyzeFirmware(name, bytes) {
 	const result = {
 		name,
@@ -160,6 +175,12 @@ export async function analyzeFirmware(name, bytes) {
 			if (!parsed.sawEof) {
 				result.warnings.push('No end-of-file record');
 			}
+			if (parsed.segments.length === 1 && isMcubootImage(parsed.segments[0].data)) {
+				await analyzeMcuboot(parsed.segments[0].data, result);
+			}
+		} else if (isMcubootImage(bytes)) {
+			result.segments = [{ address: null, data: bytes }];
+			await analyzeMcuboot(bytes, result);
 		} else if (/\.dat$/i.test(name)) {
 			result.kind = 'init-packet';
 			result.images.push({ role: 'init packet only', initPacket: parseInitPacket(bytes), checks: [] });
@@ -188,6 +209,7 @@ export function summarizeAnalysis(a) {
 			checks: i.checks,
 		})),
 		segments: a.segments.map((s) => ({ address: s.address, size: s.data.length })),
+		mcuboot: a.mcuboot ? { header: a.mcuboot.header, hashType: a.mcuboot.hashType, hash: a.mcuboot.hash ? toHexString(a.mcuboot.hash) : null, tlvs: a.mcuboot.tlvs.map((t) => t.name) } : undefined,
 		uf2: a.uf2,
 		warnings: a.warnings,
 		errors: a.errors,
