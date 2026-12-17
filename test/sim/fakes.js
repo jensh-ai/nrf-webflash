@@ -95,3 +95,14 @@ export class SilentDevice {
 
 	receive() {}
 }
+
+// An application console: prints a line for every chunk it receives.
+export class ChattyDevice {
+	attach(send) {
+		this.send = send;
+	}
+
+	receive() {
+		this.send(new TextEncoder().encode('app> unknown command\r\n'));
+	}
+}

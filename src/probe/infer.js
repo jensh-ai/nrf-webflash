@@ -173,7 +173,7 @@ export function inferConclusions(profile) {
 	if (appStart !== null) {
 		profile.set('bootloader.appStart', `0x${appStart.toString(16).toUpperCase()}`, { source: 'inference', confidence: CONFIDENCE.likely });
 	}
-	let reason = reasons.join('; ');
+	let reason = reasons.map((r) => `• ${r}`).join('\n');
 	if (!reason) {
 		const anyDeviceFact = profile.entries().some((f) => /^(usb|serial|uf2|ble)\./.test(f.key));
 		reason = anyDeviceFact ? 'No rule matched; the facts listed are all that is known' : 'No device information yet';

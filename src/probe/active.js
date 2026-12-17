@@ -18,6 +18,9 @@ function describeHardware(hw) {
 }
 
 function noise(profile, bytes, step) {
+	if (bytes && !(bytes instanceof Uint8Array)) {
+		bytes = Uint8Array.from(bytes);
+	}
 	if (bytes?.length) {
 		profile.set(`probe.noise`, `${step}: ${describeBytes(bytes, 120)}`, { source: 'Active probe', confidence: CONFIDENCE.certain });
 	}
@@ -69,7 +72,9 @@ async function probeSmp(stream, profile, log, timeoutMs) {
 		profile.set('probe.smp', `Answers SMP echo ("${answer}")`, { source, confidence: CONFIDENCE.certain });
 	} catch (error) {
 		if (error instanceof TimeoutError) {
-			noise(profile, link.lastNoise?.flatMap?.((l) => [...l]) ?? null, 'after SMP echo');
+			// Noise is a list of non-SMP lines; rejoin them with newlines.
+			const lines = link.lastNoise ?? [];
+			noise(profile, lines.flatMap((l) => [...l, 0x0A]), 'after SMP echo');
 			profile.set('probe.smp', 'No answer', { source, confidence: CONFIDENCE.certain });
 			return false;
 		}

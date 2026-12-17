@@ -1,5 +1,7 @@
 # nrf-webflash
 
+**Open the app: [jensh-ai.github.io/nrf-webflash](https://jensh-ai.github.io/nrf-webflash/)**
+
 A browser-based tool to identify the bootloader of nRF52 devices and to flash
 firmware through it — no Python, no nrfutil, no driver install. Everything runs
 locally in the page; nothing is uploaded anywhere.
@@ -42,6 +44,12 @@ waiting.
 | HEX / BIN / DFU application | Convert to UF2 and save to the bootloader drive | – |
 
 Progress, abort, receipt notifications and chunk sizes are configurable.
+
+**Views**: the device profile can be shown as a table (all facts with
+source and confidence) or as a tree. The tree is a guided mode: each node
+shows what is known about one aspect (serial link, probe result, USB
+descriptors, Bluetooth services, UF2 drive) and carries the buttons for the
+next step on that node.
 
 **Report**: "Copy report" exports all facts, the firmware analysis and the
 log as JSON.

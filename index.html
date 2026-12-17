@@ -9,7 +9,10 @@
 </head>
 <body>
 	<header>
-		<h1>nrf-webflash</h1>
+		<div class="title-row">
+			<h1>nrf-webflash</h1>
+			<a class="source-link" href="https://github.com/jensh-ai/nrf-webflash" target="_blank" rel="noopener">Source code &amp; protocol docs on GitHub</a>
+		</div>
 		<p class="tagline">Identify the bootloader of an nRF52 device and flash firmware through it, right in the browser.</p>
 	</header>
 
@@ -60,15 +63,27 @@
 				</div>
 			</div>
 
-			<div class="buttons spaced">
-				<button id="btn-reset" type="button" class="secondary">Forget device facts</button>
-				<button id="btn-report" type="button" class="secondary">Copy report</button>
-			</div>
 		</section>
 
 		<section id="profile" class="panel">
-			<h2>What we know</h2>
+			<div class="panel-head">
+				<h2>What we know</h2>
+				<div class="segmented" role="group" aria-label="View">
+					<button id="view-table" type="button">Table</button>
+					<button id="view-tree" type="button">Tree</button>
+				</div>
+				<div class="buttons head-actions">
+					<button id="btn-reset" type="button" class="secondary small">Forget device facts</button>
+					<button id="btn-report" type="button" class="secondary small">Copy report</button>
+				</div>
+			</div>
 			<div id="profile-body"></div>
+		</section>
+
+
+		<section id="log-panel" class="panel">
+			<h2>Log</h2>
+			<ol id="log"></ol>
 		</section>
 
 		<section id="firmware" class="panel">
@@ -85,11 +100,6 @@
 					<button id="btn-abort" type="button" class="secondary">Abort</button>
 				</div>
 			</div>
-		</section>
-
-		<section id="log-panel" class="panel">
-			<h2>Log</h2>
-			<ol id="log"></ol>
 		</section>
 	</main>
 

@@ -8,6 +8,9 @@ export function hex(value, digits = 2) {
 }
 
 export function hexBytes(bytes, max = Infinity) {
+	if (!(bytes instanceof Uint8Array)) {
+		bytes = Uint8Array.from(bytes ?? []);
+	}
 	const shown = bytes.subarray(0, Math.min(bytes.length, max));
 	let text = Array.from(shown, (b) => b.toString(16).padStart(2, '0')).join(' ');
 	if (bytes.length > max) {
@@ -57,6 +60,9 @@ export function formatSize(n) {
 
 // Render received bytes for humans: text if it looks printable, hex otherwise.
 export function describeBytes(bytes, max = 256) {
+	if (!(bytes instanceof Uint8Array)) {
+		bytes = Uint8Array.from(bytes ?? []);
+	}
 	if (bytes.length === 0) {
 		return '(no data)';
 	}

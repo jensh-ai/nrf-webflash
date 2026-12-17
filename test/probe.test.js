@@ -7,7 +7,7 @@ import { inferConclusions } from '../src/probe/infer.js';
 import { availablePaths, runFlash } from '../src/flash.js';
 import { analyzeFirmware } from '../src/package/analyze.js';
 import { SECURE_DFU_SERVICE, BUTTONLESS_UNBONDED } from '../src/protocol/uuids.js';
-import { LoopbackStream, FakeBleConnection, FakeCharacteristic, SilentDevice } from './sim/fakes.js';
+import { LoopbackStream, FakeBleConnection, FakeCharacteristic, SilentDevice, ChattyDevice } from './sim/fakes.js';
 import { SecureDfuSerialDevice, secureDfuBleDevice } from './sim/secure-dfu-device.js';
 import { LegacySerialDevice, legacyBleDevice } from './sim/legacy-device.js';
 import { SmpSerialDevice, smpBleDevice } from './sim/smp-device.js';
@@ -89,4 +89,11 @@ test('runFlash over BLE SMP end to end', async () => {
 	assert.deepEqual(dev.core.uploaded, image);
 	const ble = smpBleDevice();
 	assert.ok(ble.core);
+});
+
+test('probe of an application console records its output instead of failing', async () => {
+	const profile = new DeviceProfile();
+	const result = await probeStream(new LoopbackStream(new ChattyDevice()), profile, { timeoutMs: 150, includeLegacy: true });
+	assert.equal(result, null);
+	assert.match(profile.get('probe.noise'), /app> unknown command/);
 });

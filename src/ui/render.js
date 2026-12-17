@@ -30,16 +30,18 @@ export function renderProfile(container, profile) {
 	}
 	for (const [title, members] of groups) {
 		container.append(el('h3', {}, title));
-		container.append(el('table', {}, members.map((f) => el('tr', {},
-			el('th', {}, FACT_LABELS[f.key] ?? f.key),
-			el('td', { class: 'value' },
-				factValue(f),
-				el('span', { class: `badge ${f.confidence}` }, f.confidence),
-				el('span', { class: 'source' }, f.source ?? ''),
-			),
-		))));
+		container.append(el('table', { class: 'facts' },
+			el('colgroup', {}, el('col', { class: 'c-label' }), el('col', {}), el('col', { class: 'c-conf' }), el('col', { class: 'c-source' })),
+			members.map((f) => el('tr', {},
+				el('th', {}, FACT_LABELS[f.key] ?? f.key),
+				el('td', { class: 'value' }, factValue(f)),
+				el('td', {}, el('span', { class: `badge ${f.confidence}` }, f.confidence)),
+				el('td', { class: 'src' }, f.source ?? ''),
+			))));
 	}
 }
+
+export { factValue };
 
 function initPacketRows(ip) {
 	const rows = [];

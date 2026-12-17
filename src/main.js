@@ -4,6 +4,7 @@
 import { $, el } from './ui/dom.js';
 import { Log } from './ui/log.js';
 import { renderProfile, renderAnalysis } from './ui/render.js';
+import { renderTree } from './ui/tree.js';
 import { DeviceProfile, CONFIDENCE } from './probe/profile.js';
 import { collectBrowserFacts, collectSerialPortFacts, collectWebUsbFacts, collectUf2InfoFacts } from './probe/passive.js';
 import { probeStream, identifyBle } from './probe/active.js';
@@ -32,7 +33,27 @@ const state = {
 	busy: false,
 	abort: null,
 	flash: { pathId: null, imageRole: null, prn: '', bleWriteSize: 244, smpChunk: 256 },
+	view: loadSetting('view', 'table'),
+	treeOpen: new Set(),
+	treeClosed: new Set(),
 };
+
+// Per-browser UI preference; storage may be unavailable (private mode, sandbox).
+function loadSetting(key, fallback) {
+	try {
+		return localStorage.getItem(`nrf-webflash.${key}`) ?? fallback;
+	} catch {
+		return fallback;
+	}
+}
+
+function saveSetting(key, value) {
+	try {
+		localStorage.setItem(`nrf-webflash.${key}`, value);
+	} catch {
+		// Not persisted; the choice still applies to this page.
+	}
+}
 
 // --- rendering --------------------------------------------------------------
 
@@ -44,7 +65,7 @@ function scheduleRender() {
 	renderQueued = true;
 	requestAnimationFrame(() => {
 		renderQueued = false;
-		renderProfile($('profile-body'), profile);
+		renderWhatWeKnow();
 		renderFirmware();
 		renderConnection();
 	});
@@ -54,6 +75,60 @@ profile.addEventListener('change', scheduleRender);
 function update() {
 	inferConclusions(profile);
 	scheduleRender();
+}
+
+function treeContext() {
+	return {
+		open: state.treeOpen,
+		closed: state.treeClosed,
+		onToggle(id, open) {
+			(open ? state.treeOpen : state.treeClosed).add(id);
+			(open ? state.treeClosed : state.treeOpen).delete(id);
+		},
+		// Tree buttons delegate to the regular action buttons.
+		run(buttonId) {
+			$(buttonId).click();
+		},
+		baud: $('baud').value,
+		setBaud(value) {
+			$('baud').value = value;
+		},
+		legacyProbe: $('probe-legacy').checked,
+		setLegacyProbe(value) {
+			$('probe-legacy').checked = value;
+		},
+		status: {
+			stream: state.stream ? `${state.stream.name}${state.streamLabel ? ` (${state.streamLabel})` : ''}` : null,
+			webSerialStream: state.stream instanceof SerialTransport,
+			usb: state.usb?.label ?? null,
+			usbCdc: Boolean(state.usb?.hasCdc()),
+			ble: state.ble ? `${state.ble.name}${state.ble.connected ? '' : ' (disconnected)'}` : null,
+			bleFound: state.bleFound,
+			webSerial: SerialTransport.isSupported(),
+			webUsb: WebUsbDevice.isSupported(),
+			webBluetooth: BleConnection.isSupported(),
+			fileSystemAccess: 'showDirectoryPicker' in window,
+		},
+	};
+}
+
+function renderWhatWeKnow() {
+	document.body.classList.toggle('view-tree', state.view === 'tree');
+	$('view-table').classList.toggle('active', state.view !== 'tree');
+	$('view-tree').classList.toggle('active', state.view === 'tree');
+	if (state.view === 'tree') {
+		renderTree($('profile-body'), profile, treeContext());
+	} else {
+		renderProfile($('profile-body'), profile);
+	}
+}
+
+for (const view of ['table', 'tree']) {
+	$(`view-${view}`).addEventListener('click', () => {
+		state.view = view;
+		saveSetting('view', view);
+		scheduleRender();
+	});
 }
 
 function renderConnection() {
