@@ -135,6 +135,32 @@ are usable with the current connections:
 The UI preselects the path matching the identified bootloader and the
 connected transport; unavailable paths are listed with the reason.
 
+## Guided flashing
+
+`src/guided.js` turns a flash path into a list of steps (`link`,
+`bootloader`, optional `reconnect`, then the transfer steps) and runs every
+step that is not yet satisfied. It talks to the app only through an `env`
+object (select port, touch, probe, connect BLE, enter bootloader, flash), so
+it is tested without a browser in `test/guided.test.js`.
+
+Browsers open device choosers (`requestPort`, `requestDevice`) only shortly
+after a click (transient user activation, about 5 s in Chromium). The flow
+therefore uses the click on **Flash** for the first chooser and, if a later
+chooser is needed after the window has passed (typically after the 1200 bps
+touch, when the bootloader appears with a new USB identity), stops and shows
+that step as a button. Clicking it continues the flow. Steps that need a
+physical action (RESET button, MCUboot recovery) work the same way with a
+retry button.
+
+| Path | Bootloader step |
+|---|---|
+| Legacy serial | Skip if the profile says bootloader; otherwise 1200 bps touch, follow the re-enumerated port automatically if it is already permitted |
+| Secure serial | Secure DFU PING; if silent, ask for RESET and the bootloader port |
+| SMP serial | SMP echo; if silent, ask for MCUboot serial recovery |
+| Secure BLE | Bootloader service present, else buttonless entry and reconnect (chooser filtered to `0xFE59` / `Dfu…`) |
+| Legacy BLE | Legacy service in bootloader mode, else legacy entry and reconnect |
+| SMP BLE | SMP service present |
+
 ## Testing
 
 `test/sim/` contains simulated bootloaders (Secure DFU serial and BLE,

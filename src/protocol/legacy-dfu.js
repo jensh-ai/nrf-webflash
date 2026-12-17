@@ -13,6 +13,7 @@ import { buildHciPacket, parseHciFrame } from '../framing/hci.js';
 import { readSlipFrame } from '../framing/slip.js';
 import { ProtocolError, TimeoutError, checkAbort, u32le, progress, silentLog } from './common.js';
 import { sleep as realSleep } from '../util/timeout.js';
+import { describeBytes } from '../util/bytes.js';
 
 export const LEGACY_PACKET = {
 	INIT: 1,
@@ -39,6 +40,22 @@ export function eraseWaitMs(totalSize) {
 
 export class LegacyDfuError extends ProtocolError {}
 
+export class ApplicationRunningError extends LegacyDfuError {}
+
+// True if the bytes are mostly printable text (with at least a few bytes).
+export function looksLikeText(bytes) {
+	if (!bytes || bytes.length < 4) {
+		return false;
+	}
+	let printable = 0;
+	for (const b of bytes) {
+		if ((b >= 0x20 && b < 0x7F) || b === 0x0A || b === 0x0D || b === 0x09) {
+			printable++;
+		}
+	}
+	return printable / bytes.length > 0.9;
+}
+
 export class LegacySerialDfu {
 	#seq = 0;
 
@@ -58,6 +75,10 @@ export class LegacySerialDfu {
 			const seq = (this.#seq + 1) % 8;
 			await this.stream.write(buildHciPacket(seq, payload));
 			const { frame, partial } = await readSlipFrame(this.stream, timeoutMs);
+			if (!frame && looksLikeText(partial)) {
+				// A running application answers with console output, not HCI acks.
+				throw new ApplicationRunningError(`The device answers with text instead of DFU acknowledgements ("${describeBytes(partial, 60).trim()}"): it is running its application. Enter the bootloader first (1200 bps touch or double reset).`, { output: partial });
+			}
 			if (!frame) {
 				if (attempt === this.retries) {
 					throw new TimeoutError(`No acknowledgement within ${timeoutMs} ms${partial?.length ? ` (received ${partial.length} unexpected bytes)` : ''}`);

@@ -17,6 +17,8 @@ import { LegacyBleDfu } from './protocol/legacy-ble-dfu.js';
 import { analyzeFirmware, summarizeAnalysis } from './package/analyze.js';
 import { buildUf2, UF2_FAMILY_LIST } from './package/uf2.js';
 import { availablePaths, flashableImages, runFlash } from './flash.js';
+import { GuidedFlash, previewSteps, STATUS } from './guided.js';
+import { SECURE_DFU_SERVICE, LEGACY_DFU_SERVICE } from './protocol/uuids.js';
 import { describeBytes, hex, formatSize } from './util/bytes.js';
 import { sleep } from './util/timeout.js';
 
@@ -32,6 +34,7 @@ const state = {
 	analysis: null,
 	busy: false,
 	abort: null,
+	guided: null, // GuidedFlash of the current or last run
 	flash: { pathId: null, imageRole: null, prn: '', bleWriteSize: 244, smpChunk: 256 },
 	view: loadSetting('view', 'table'),
 	treeOpen: new Set(),
@@ -90,6 +93,9 @@ function treeContext() {
 			$(buttonId).click();
 		},
 		baud: $('baud').value,
+		firmwareName: state.analysis && flashableImages(state.analysis).length ? state.analysis.name : null,
+		flashStatus: state.guided ? `${state.guided.state}` : 'ready',
+		flashPanel: () => (state.analysis && flashableImages(state.analysis).length ? flashControls() : null),
 		setBaud(value) {
 			$('baud').value = value;
 		},
@@ -271,7 +277,8 @@ $('btn-listen').addEventListener('click', () => action('Listen', async () => {
 	}
 }));
 
-$('btn-touch').addEventListener('click', () => action('1200 bps touch', async () => {
+// 1200 bps touch and wait for re-enumeration. Returns what happened.
+async function doTouch() {
 	const t = state.serial;
 	let disappeared = false;
 	let reappeared = null;
@@ -310,7 +317,11 @@ $('btn-touch').addEventListener('click', () => action('1200 bps touch', async ()
 		profile.set('serial.touch', 'No reaction within 6 s (no bootloader entry by 1200 bps touch, or already in bootloader)', { source: '1200 bps touch' });
 		log.info('No re-enumeration observed');
 	}
-}));
+	update();
+	return { reappeared: Boolean(reappeared), disappeared };
+}
+
+$('btn-touch').addEventListener('click', () => action('1200 bps touch', doTouch));
 
 $('btn-probe').addEventListener('click', () => action('Probe bootloader', async () => {
 	if (profile.get('device.mode') === 'application') {
@@ -333,12 +344,18 @@ async function scanBle() {
 	log.ok(`GATT services: ${found.join(', ') || 'no DFU service visible'}`);
 }
 
-$('btn-ble').addEventListener('click', () => action('Connect Bluetooth', async () => {
+// Connect to a BLE device. `bootloader` narrows the chooser to devices that
+// look like the bootloader of that flash path.
+async function connectBle({ bootloader = null } = {}) {
 	if (!BleConnection.isSupported()) {
 		throw new Error('Web Bluetooth is not available in this browser');
 	}
 	state.ble?.disconnect();
-	const ble = await BleConnection.request();
+	const filters = {
+		'secure-ble': [{ services: [SECURE_DFU_SERVICE] }, { namePrefix: 'Dfu' }],
+		'legacy-ble': [{ services: [LEGACY_DFU_SERVICE] }, { namePrefix: 'AdaDFU' }, { namePrefix: 'Dfu' }],
+	}[bootloader] ?? null;
+	const ble = await BleConnection.request({ filters });
 	log.info(`Connecting to ${ble.name}`);
 	await ble.connect();
 	ble.addEventListener('disconnected', () => {
@@ -349,7 +366,10 @@ $('btn-ble').addEventListener('click', () => action('Connect Bluetooth', async (
 	});
 	state.ble = ble;
 	await scanBle();
-}));
+	update();
+}
+
+$('btn-ble').addEventListener('click', () => action('Connect Bluetooth', () => connectBle()));
 
 $('btn-ble-scan').addEventListener('click', () => action('Rescan services', async () => {
 	if (!state.ble.connected) {
@@ -366,15 +386,16 @@ $('btn-ble-disconnect').addEventListener('click', () => {
 	update();
 });
 
-$('btn-buttonless').addEventListener('click', () => action('Enter bootloader (buttonless)', async () => {
+async function enterButtonless() {
 	const b = await Buttonless.open(state.ble, { log });
 	await b.enterBootloader({ name: 'DfuTarg' });
 	profile.set('ble.events', 'Rebooted into the bootloader via buttonless DFU; connect to "DfuTarg"', { source: 'Buttonless DFU' });
 	state.ble.disconnect();
 	state.bleFound = {};
-}));
+	update();
+}
 
-$('btn-legacy-enter').addEventListener('click', () => action('Enter bootloader (legacy)', async () => {
+async function enterLegacyBle() {
 	const dfu = await LegacyBleDfu.open(state.ble, { log });
 	try {
 		await dfu.enterBootloader();
@@ -385,7 +406,11 @@ $('btn-legacy-enter').addEventListener('click', () => action('Enter bootloader (
 	log.ok('Application should now reset into the bootloader');
 	state.ble.disconnect();
 	state.bleFound = {};
-}));
+	update();
+}
+
+$('btn-buttonless').addEventListener('click', () => action('Enter bootloader (buttonless)', enterButtonless));
+$('btn-legacy-enter').addEventListener('click', () => action('Enter bootloader (legacy)', enterLegacyBle));
 
 $('btn-drive').addEventListener('click', () => action('Inspect UF2 drive', async () => {
 	if (!('showDirectoryPicker' in window)) {
@@ -534,15 +559,16 @@ function bleUsable() {
 	return state.ble?.connected ? state.ble : null;
 }
 
-// Prefer an available path that matches the identified bootloader and the
-// transport the user connected.
+// Without a connection, choose by the identified bootloader; otherwise prefer
+// the transport the user already connected.
 function preferredPath(paths) {
 	const family = profile.get('bootloader.family') ?? '';
 	const transportPref = bleUsable() && !state.stream ? 'ble' : 'serial';
 	const matchesFamily = (id) => (family.startsWith('Nordic') && id.startsWith('secure'))
 		|| (family.startsWith('Adafruit') && id.startsWith('legacy'))
 		|| (family.startsWith('MCUboot') && id.startsWith('smp'));
-	const rank = (p) => (p.available ? 0 : 10) + (p.id.endsWith(transportPref) ? 0 : 1) + (matchesFamily(p.id) ? 0 : 2);
+	const supported = (p) => (p.id.endsWith('ble') ? BleConnection.isSupported() : SerialTransport.isSupported());
+	const rank = (p) => (supported(p) ? 0 : 10) + (p.id.endsWith(transportPref) ? 0 : 1) + (matchesFamily(p.id) ? 0 : 2);
 	return [...paths].sort((a, b) => rank(a) - rank(b))[0];
 }
 
@@ -555,20 +581,108 @@ function numberInput(value, attrs, onValue) {
 	});
 }
 
+// Interface between the guided flow and the app.
+const guidedEnv = {
+	hasStream: () => Boolean(state.stream),
+	hasBle: () => Boolean(bleUsable()),
+	isWebSerial: () => state.stream instanceof SerialTransport,
+	linkLabel: () => (state.flash.pathId?.endsWith('ble')
+		? (state.ble ? state.ble.name : null)
+		: (state.stream ? `${state.stream.name}${state.streamLabel ? ` ${state.streamLabel}` : ''}` : null)),
+	deviceMode: () => profile.get('device.mode'),
+	bleFound: () => state.bleFound,
+	async requestSerialPort(filters) {
+		if (!SerialTransport.isSupported()) {
+			throw new Error('Web Serial is not available in this browser');
+		}
+		if (state.stream?.isOpen) {
+			await state.stream.close();
+		}
+		useSerial(await SerialTransport.request(filters));
+		update();
+	},
+	touch: doTouch,
+	async probe(kind) {
+		const result = await withOpenStream((s) => probeStream(s, profile, { log, timeoutMs: 600 }));
+		update();
+		return result === kind;
+	},
+	connectBle,
+	enterButtonless,
+	enterLegacyBle,
+	onProgress: (p) => setProgress(p),
+	async flash({ signal, onProgress }) {
+		const prn = state.flash.prn === '' ? undefined : Number(state.flash.prn);
+		await runFlash({
+			pathId: state.flash.pathId,
+			analysis: state.analysis,
+			imageRole: state.flash.imageRole,
+			stream: state.stream,
+			ble: bleUsable(),
+			options: { baudRate: Number($('baud').value), prn, bleWriteSize: state.flash.bleWriteSize, smpChunk: state.flash.smpChunk },
+			log,
+			signal,
+			onProgress,
+		});
+	},
+};
+
+const STEP_ICONS = {
+	[STATUS.pending]: '○',
+	[STATUS.active]: '◐',
+	[STATUS.done]: '✓',
+	[STATUS.skipped]: '–',
+	[STATUS.action]: '➜',
+	[STATUS.failed]: '✗',
+};
+
+// Step list: from the running/last guided flow for this path, or a preview.
+function stepList() {
+	const pathId = state.flash.pathId;
+	const g = state.guided;
+	const steps = g && g.pathId === pathId && g.state !== 'idle' ? g.steps : previewSteps(pathId, guidedEnv);
+	return el('ol', { class: 'steps' }, steps.map((s) => el('li', { class: `step ${s.status}` },
+		el('span', { class: 'step-icon', 'aria-hidden': 'true' }, STEP_ICONS[s.status]),
+		el('div', {},
+			el('div', { class: 'step-label' }, s.label),
+			s.detail ? el('div', { class: 'step-detail' }, s.detail) : null,
+			s.status === STATUS.action && s.actions.length
+				? el('div', { class: 'buttons' }, s.actions.map((a, i) => el('button', {
+					type: 'button',
+					class: i === 0 ? 'small' : 'secondary small',
+					onclick: () => continueFlash(s.id, a.id),
+				}, a.label)))
+				: null,
+		),
+	)));
+}
+
+// Flash button with its step list; also used by the tree view.
+function flashControls() {
+	const g = state.guided;
+	const waiting = g && g.pathId === state.flash.pathId && g.state === 'waiting';
+	const supported = state.flash.pathId?.endsWith('ble') ? BleConnection.isSupported() : SerialTransport.isSupported();
+	return el('div', { class: 'flash-flow' },
+		el('div', { class: 'flash-button' },
+			el('button', { type: 'button', disabled: !supported, onclick: startFlash, title: supported ? 'Runs every missing step, then flashes' : 'Not supported by this browser' }, waiting ? 'Restart' : 'Flash'),
+		),
+		stepList(),
+	);
+}
+
 function flashActions(analysis) {
 	const images = flashableImages(analysis);
 	if (!images.length) {
 		return null;
 	}
 	const paths = availablePaths(analysis, { stream: state.stream, ble: bleUsable(), bleServices: state.bleFound });
-	if (!paths.some((p) => p.id === state.flash.pathId && p.available)) {
+	if (!paths.some((p) => p.id === state.flash.pathId)) {
 		state.flash.pathId = preferredPath(paths)?.id ?? null;
 	}
 	if (!images.some((i) => i.role === state.flash.imageRole)) {
 		state.flash.imageRole = images.find((i) => i.role === 'application')?.role ?? images[0].role;
 	}
 	const pathId = state.flash.pathId;
-	const current = paths.find((p) => p.id === pathId);
 	const isBle = pathId?.endsWith('ble');
 	const box = el('div', {});
 	box.append(el('h3', {}, 'Flash via bootloader'));
@@ -580,7 +694,7 @@ function flashActions(analysis) {
 				state.flash.pathId = e.target.value;
 				scheduleRender();
 			},
-		}, paths.map((p) => el('option', { value: p.id, selected: p.id === pathId }, p.available ? p.label : `${p.label} (${p.reason})`))),
+		}, paths.map((p) => el('option', { value: p.id, selected: p.id === pathId }, p.label))),
 	);
 	if (images.length > 1) {
 		grid.append(el('label', {}, 'Image'), el('select', {
@@ -606,16 +720,13 @@ function flashActions(analysis) {
 		}));
 	}
 	box.append(grid);
+	box.append(flashControls());
 	if (isBle && pathId !== 'legacy-ble') {
 		box.append(el('p', { class: 'hint' }, 'The browser does not report the negotiated BLE MTU. 244 needs an MTU of 247; lower to 20 if writes fail.'));
 	}
 	if (images.length > 1) {
 		box.append(el('p', { class: 'hint' }, 'Images are flashed one at a time. After a SoftDevice or bootloader update the device restarts; reconnect before flashing the application.'));
 	}
-	box.append(el('div', { class: 'buttons' },
-		el('button', { type: 'button', disabled: !current?.available, onclick: startFlash }, 'Flash'),
-		current && !current.available ? el('span', { class: 'hint' }, current.reason) : null,
-	));
 	return box;
 }
 
@@ -627,31 +738,26 @@ function setProgress(p) {
 	$('flash-text').textContent = `${p.phase}: ${formatSize(p.done)} / ${formatSize(p.total)} (${pct} %)`;
 }
 
-function startFlash() {
-	action('Flash', async () => {
-		const pathId = state.flash.pathId;
+// Run (part of) the guided flow; `step` continues it from a step button.
+function runGuided(name, fn) {
+	return action(name, async () => {
+		const g = state.guided;
 		const controller = new AbortController();
 		state.abort = controller;
+		g.signal = controller.signal;
 		$('btn-abort').hidden = false;
-		setProgress({ phase: 'starting', done: 0, total: 1 });
 		const started = performance.now();
 		try {
-			const prn = state.flash.prn === '' ? undefined : Number(state.flash.prn);
-			log.info(`Flashing ${state.analysis.name} (${state.flash.imageRole}) via ${pathId}`);
-			await runFlash({
-				pathId,
-				analysis: state.analysis,
-				imageRole: state.flash.imageRole,
-				stream: state.stream,
-				ble: bleUsable(),
-				options: { baudRate: Number($('baud').value), prn, bleWriteSize: state.flash.bleWriteSize, smpChunk: state.flash.smpChunk },
-				log,
-				signal: controller.signal,
-				onProgress: setProgress,
-			});
-			log.ok(`Flashing finished in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-			$('flash-text').textContent = 'Done. The device restarts into the new firmware.';
+			const result = await fn(g, controller.signal);
+			if (result === 'done') {
+				log.ok(`Flashing finished in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+				setProgress({ phase: 'done', done: 1, total: 1 });
+				$('flash-text').textContent = 'Done. The device restarts into the new firmware.';
+			} else {
+				log.info('Waiting for you: see the highlighted step');
+			}
 		} catch (error) {
+			$('flash-status').hidden = false;
 			$('flash-text').textContent = `Failed: ${error.message}`;
 			throw error;
 		} finally {
@@ -659,6 +765,17 @@ function startFlash() {
 			$('btn-abort').hidden = true;
 		}
 	});
+}
+
+function startFlash() {
+	state.guided = new GuidedFlash(state.flash.pathId, guidedEnv);
+	state.guided.addEventListener('change', scheduleRender);
+	log.info(`Flashing ${state.analysis.name} (${state.flash.imageRole}) via ${state.flash.pathId}`);
+	return runGuided('Flash', (g, signal) => g.start({ signal }));
+}
+
+function continueFlash(stepId, actionId) {
+	return runGuided('Flash', (g) => g.act(stepId, actionId));
 }
 
 $('btn-abort').addEventListener('click', () => {
@@ -676,6 +793,8 @@ async function loadFirmware(file) {
 	await action('Analyse firmware', async () => {
 		const bytes = new Uint8Array(await file.arrayBuffer());
 		state.analysis = await analyzeFirmware(file.name, bytes);
+		state.guided = null;
+		$('formats').open = false;
 		const a = state.analysis;
 		log.ok(`Analysed ${file.name}: ${a.kind}, ${a.errors.length} errors, ${a.warnings.length} warnings`);
 	});

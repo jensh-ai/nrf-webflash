@@ -90,8 +90,20 @@
 			<h2>Firmware</h2>
 			<label id="dropzone" class="dropzone">
 				<input id="file" type="file" accept=".zip,.hex,.ihex,.bin,.uf2,.dat">
-				<span>Choose or drop a firmware file<br><small>.zip (nrfutil / adafruit-nrfutil DFU package), MCUboot image (.bin / .hex), .hex, .bin, .uf2</small></span>
+				<span>Choose or drop a firmware file</span>
 			</label>
+			<details id="formats" open>
+				<summary>Supported formats</summary>
+				<table class="formats">
+					<tr><th>.zip</th><td>nrfutil DFU package, secure init packet: flash via Nordic Secure DFU (serial or Bluetooth), e.g. nRF52840 Dongle</td></tr>
+					<tr><th>.zip</th><td>adafruit-nrfutil / Arduino DFU package, legacy init packet: flash via legacy DFU (serial or Bluetooth), Adafruit bootloader, nice!nano, Seeed XIAO</td></tr>
+					<tr><th>.bin / .hex (signed)</th><td>MCUboot image (zephyr.signed.bin / .hex): upload via SMP (serial recovery or mcumgr, serial or Bluetooth)</td></tr>
+					<tr><th>.hex</th><td>Intel HEX image: convert to UF2 for a UF2 bootloader drive</td></tr>
+					<tr><th>.bin</th><td>Raw binary: convert to UF2 with a load address</td></tr>
+					<tr><th>.uf2</th><td>UF2 image: inspect (family, address ranges); copy to the bootloader drive</td></tr>
+					<tr><th>.dat</th><td>Bare init packet: decode and inspect</td></tr>
+				</table>
+			</details>
 			<div id="firmware-body"></div>
 			<div id="flash-status" hidden>
 				<progress id="flash-progress" max="1" value="0"></progress>

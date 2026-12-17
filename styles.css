@@ -62,9 +62,9 @@ main {
 	display: grid;
 	grid-template-columns: minmax(300px, 1fr) minmax(0, 2.4fr);
 	grid-template-areas:
-		"device profile"
+		"firmware firmware"
 		"log log"
-		"firmware firmware";
+		"device profile";
 	gap: 1rem;
 	padding: 0 1.5rem;
 }
@@ -81,16 +81,16 @@ body.view-tree #connection {
 
 body.view-tree main {
 	grid-template-areas:
-		"profile profile"
+		"firmware firmware"
 		"log log"
-		"firmware firmware";
+		"profile profile";
 }
 
 @media (max-width: 900px) {
 	main,
 	body.view-tree main {
 		grid-template-columns: minmax(0, 1fr);
-		grid-template-areas: "device" "profile" "log" "firmware";
+		grid-template-areas: "firmware" "log" "device" "profile";
 	}
 }
 
@@ -442,4 +442,68 @@ label.inline {
 	display: inline-flex;
 	align-items: center;
 	gap: .3rem;
+}
+
+/* Guided flash: button on the left, steps on the right */
+.flash-flow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .8rem 1.5rem;
+	align-items: flex-start;
+	margin: .6rem 0;
+}
+
+.flash-button button {
+	font-size: 1.05rem;
+	padding: .55rem 1.6rem;
+}
+
+ol.steps {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	flex: 1 1 20rem;
+}
+
+li.step {
+	display: flex;
+	gap: .6rem;
+	padding: .2rem 0;
+}
+
+.step-icon {
+	width: 1.2em;
+	text-align: center;
+	font-weight: 700;
+	color: var(--muted);
+}
+
+li.step.done .step-icon { color: var(--ok); }
+li.step.active .step-icon { color: var(--accent); }
+li.step.action .step-icon { color: var(--warn); }
+li.step.failed .step-icon { color: var(--error); }
+li.step.skipped { opacity: .6; }
+li.step.pending { color: var(--muted); }
+li.step.active .step-label, li.step.action .step-label { font-weight: 600; }
+
+.step-detail {
+	font-size: .85rem;
+	color: var(--muted);
+}
+
+li.step.failed .step-detail { color: var(--error); }
+
+li.step .buttons {
+	margin: .35rem 0 .2rem;
+}
+
+table.formats {
+	font-size: .85rem;
+	margin: .6rem 0 0;
+}
+
+table.formats th {
+	width: 12rem;
+	font-family: var(--mono);
+	font-weight: 500;
 }

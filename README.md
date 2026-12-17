@@ -43,6 +43,16 @@ waiting.
 | MCUboot image | SMP (MCUboot serial recovery, Zephyr mcumgr) | SMP |
 | HEX / BIN / DFU application | Convert to UF2 and save to the bootloader drive | – |
 
+**Guided flashing**: load a firmware file and press **Flash** — nothing
+needs to be connected beforehand. The app runs every missing step and ticks
+it off in a checklist next to the button: select the port or BLE device,
+enter the bootloader (1200 bps touch, buttonless or legacy BLE entry) only if
+the device is not in it already, follow the re-enumerated bootloader, then
+transfer. Steps that need a new browser permission or a physical action
+(RESET button, MCUboot recovery) turn into buttons and the flow continues
+from there. Once the browser knows both the application and the bootloader
+port, a single click does everything.
+
 Progress, abort, receipt notifications and chunk sizes are configurable.
 
 **Views**: the device profile can be shown as a table (all facts with

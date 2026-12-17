@@ -71,6 +71,14 @@ adafruit-nrfutil:
 
 Each packet waits up to 1 s for its ack and is retried up to three times.
 
+## Running application instead of bootloader
+
+If the device answers a DFU packet with printable text instead of an HCI
+ack, it is running its application (a serial console). nrf-webflash stops
+immediately with an explanatory error instead of retrying, and the guided
+flow performs the 1200 bps touch beforehand unless the device is already
+known to be in the bootloader.
+
 ## Resynchronisation
 
 If the ack number is not `(seq + 1) % 8`, the packet was not accepted (for

@@ -83,6 +83,16 @@ export function buildTree(profile, ctx) {
 		status: profile.get('bootloader.family') && profile.get('bootloader.family') !== 'unknown' ? profile.get('bootloader.family') : 'not identified yet',
 		children: [
 			{
+				id: 'flash',
+				title: ctx.firmwareName ? `Flash ${ctx.firmwareName}` : 'Flash',
+				status: ctx.firmwareName ? ctx.flashStatus : 'load a firmware file in the Firmware card',
+				statusKnown: false,
+				hidden: !ctx.firmwareName,
+				controls: ctx.flashPanel?.() ?? null,
+				facts: [],
+				defaultOpen: true,
+			},
+			{
 				id: 'serial',
 				title: s.stream ? `Serial link: ${s.stream}` : 'Serial link',
 				facts: factsFor(profile, ['serial.', ...(identityFromSerial ? identityKeys : [])]),

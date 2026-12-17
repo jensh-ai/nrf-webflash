@@ -56,10 +56,10 @@ export class BleConnection extends EventTarget {
 
 	// All services we may want to use must be declared here, Web Bluetooth
 	// hides everything else.
-	static async request({ namePrefix = null } = {}) {
+	static async request({ filters = null } = {}) {
 		const optionalServices = [SECURE_DFU_SERVICE, LEGACY_DFU_SERVICE, SMP_SERVICE, DEVICE_INFO_SERVICE];
-		const options = namePrefix
-			? { filters: [{ namePrefix }], optionalServices }
+		const options = filters?.length
+			? { filters, optionalServices }
 			: { acceptAllDevices: true, optionalServices };
 		const device = await navigator.bluetooth.requestDevice(options);
 		return new BleConnection(device);
